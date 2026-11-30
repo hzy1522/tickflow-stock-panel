@@ -14,10 +14,11 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from app.api.auth import require_management
 from app.backtest.minute_trigger import MINUTE_EXIT_TRIGGER_SIGNALS
 from app.strategy import config as strategy_config
 from app.strategy.ai_generator import AIStrategyGenerator, find_meta_assignment
@@ -31,6 +32,7 @@ from app.strategy.scoring import (
 )
 
 router = APIRouter(prefix="/api/strategies", tags=["strategies"])
+_MANAGE = [Depends(require_management)]
 logger = logging.getLogger(__name__)
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -909,7 +911,7 @@ def validate_strategy_code(req: StrategyCodeValidateRequest, request: Request):
         return {"valid": False, "error": str(e), "code": req.code, "meta": {}}
 
 
-@router.post("/code/save")
+@router.post("/code/save", dependencies=_MANAGE)
 def save_strategy_code(req: StrategyCodeSaveRequest, request: Request):
     try:
         return _save_strategy_code(req, request)
@@ -1044,7 +1046,7 @@ def save_composite_strategy(req: StrategyCompositeSaveRequest, request: Request)
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@router.post("/ai/save")
+@router.post("/ai/save", dependencies=_MANAGE)
 async def ai_save(req: AISaveRequest, request: Request):
     try:
         save_req = StrategyCodeSaveRequest(
@@ -1062,7 +1064,7 @@ async def ai_save(req: AISaveRequest, request: Request):
         raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@router.delete("/{strategy_id}")
+@router.delete("/{strategy_id}", dependencies=_MANAGE)
 def delete_strategy(strategy_id: str, request: Request):
     """删除自定义策略 — 清除源文件、运行时注册和关联状态。内置策略不可删除。"""
 
