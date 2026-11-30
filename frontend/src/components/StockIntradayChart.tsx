@@ -36,7 +36,8 @@ export function StockIntradayChart({
 
   const minute = useQuery({
     queryKey: QK.klineMinute(symbol, date ?? ''),
-    queryFn: () => api.klineMinute(symbol, date ?? undefined),
+    // 上游 822d085c: 透传 AbortSignal, 切股/换日时取消在途分钟K请求
+    queryFn: ({ signal }: { signal?: AbortSignal }) => api.klineMinute(symbol, date ?? undefined, signal),
     enabled: !!symbol && !!date,
     refetchInterval: refetchIntervalMs,
   })

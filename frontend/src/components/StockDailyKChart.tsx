@@ -146,9 +146,10 @@ export function StockDailyKChart({
   const days = useMemo(() => rangeDays(dateRange), [dateRange])
 
   // extColumns 纳入 query key：勾选/取消扩展字段时需重新请求（带 ext_columns 参数）
+  // 上游 822d085c: queryFn 透传 AbortSignal — 切股/改区间时取消在途请求, 缩短切换延迟
   const kline = useQuery({
     queryKey: QK.kline(symbol, dateRange.start, dateRange.end, extColumns),
-    queryFn: () => api.klineDaily(symbol, days, dateRange, extColumns),
+    queryFn: ({ signal }: { signal?: AbortSignal }) => api.klineDaily(symbol, days, dateRange, extColumns, signal),
     enabled: !!symbol,
     placeholderData: (prev) => prev,
   })
