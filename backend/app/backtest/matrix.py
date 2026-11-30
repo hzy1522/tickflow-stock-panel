@@ -3767,10 +3767,19 @@ def matrix_feature(market: MarketDataMatrix, name: str) -> np.ndarray:
     )
     if not supported:
         raise ValueError(f"unsupported matrix feature: {name}")
+    inputs = (market.close,)
+    if name == "vwap_bias":
+        # 估值口径用交易所原始收盘价 (缺 raw_close 字段时回退 close);
+        # 原价/成交量/成交额进入缓存指纹, 防止同 close 不同原价的矩阵串缓存。
+        inputs += (
+            market.fields.get("raw_close", market.close),
+            market.volume,
+            market.field("amount"),
+        )
     with _activate_valid_bar_index(market.valid_bars):
         return _cached_matrix_operation(
             "matrix_feature",
-            (market.close,),
+            inputs,
             {"name": name},
             lambda: _compute_matrix_feature(market, name),
         )
@@ -3981,12 +3990,13 @@ def _compute_matrix_feature(market: MarketDataMatrix, name: str) -> np.ndarray:
         daily = matrix_feature(market, "change_pct")
         return _matrix_rolling_corr(daily, market.volume, close_valid, 20)
     if name == "vwap_bias":
+        quote = market.fields.get("raw_close", market.close)
         amount = market.field("amount")
         shares = market.volume * np.float32(100.0)
-        valid = close_valid & np.isfinite(amount) & (market.volume > 0) & (amount > 0)
+        valid = np.isfinite(quote) & np.isfinite(amount) & (market.volume > 0) & (amount > 0)
         vwap = np.full(market.shape, np.nan, dtype=np.float32)
         np.divide(amount, shares, out=vwap, where=valid)
-        return _matrix_relative(market.close, vwap)
+        return _matrix_relative(quote, vwap)
     if name == "vol_trend_5_60":
         volume_valid = close_valid & np.isfinite(market.volume)
         fast = valid_rolling_mean(market.volume, volume_valid, 5)

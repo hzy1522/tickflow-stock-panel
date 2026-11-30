@@ -156,6 +156,57 @@ def test_compact_factor_panel_matches_full_symbol_independent_calculation(
     assert compact.equals(full)
 
 
+def test_compact_factor_panel_requests_raw_close_for_quote_factors() -> None:
+    first = date(2024, 1, 2)
+    rows = []
+    for day in range(5):
+        close = 10.0 + day * 0.1
+        rows.append({
+            "symbol": "a",
+            "date": first + timedelta(days=day),
+            "open": close - 0.1,
+            "high": close + 0.2,
+            "low": close - 0.2,
+            "close": close,
+            "volume": 1000.0 + day,
+            "amount": close * (1000.0 + day),
+            "turnover_rate": 1.0,
+            "raw_close": close * 2.0,
+        })
+    raw = pl.DataFrame(rows).sort(["symbol", "date"])
+    requested: list[tuple] = []
+
+    class Engine:
+        def load_panel(self, *_args, **kwargs):
+            requested.append(tuple(kwargs.get("columns") or ()))
+            return raw
+
+    from app.backtest.factor import FactorBacktestService
+
+    factor_service = FactorBacktestService(Engine())
+    config = SimpleNamespace(
+        symbols=None,
+        start=first,
+        end=first + timedelta(days=4),
+        asset_type="stock",
+    )
+    compact = _load_compact_factor_panel(
+        factor_service,
+        config,
+        ("vwap_bias",),
+        expected_generation="generation",
+        cancel_check=None,
+    )
+
+    # 估值口径因子必须携带原始收盘价列 (移植上游 beeb0624)。
+    assert "raw_close" in requested[0]
+    tail = raw.tail(1).to_dicts()[0]
+    vwap = tail["amount"] / (tail["volume"] * 100.0)
+    assert compact["vwap_bias"].tail(1).item() == pytest.approx(
+        tail["raw_close"] / vwap - 1, rel=1e-6
+    )
+
+
 def test_compact_factor_panel_rejects_noncanonical_symbol_date_keys() -> None:
     first = date(2024, 1, 2)
     canonical = pl.DataFrame({

@@ -27,6 +27,7 @@ from app.strategy.scoring import (
     VIRTUAL_SCORING_DEPENDENCIES as DERIVED_FACTOR_DEPENDENCIES,
 )
 from app.strategy.scoring import (
+    RAW_CLOSE_FACTORS,
     materialize_scoring_columns,
 )
 
@@ -435,6 +436,9 @@ class FactorBacktestService:
             for name in factor_names
         ):
             panel_columns.append("consecutive_limit_ups")
+        if any(name in RAW_CLOSE_FACTORS for name in factor_names):
+            # 估值口径因子 (pb_latest/vwap_bias) 必须按交易所原始收盘价计算。
+            panel_columns.append("raw_close")
         load_start = config.start
         if any(name != "turnover_rate" for name in factor_names):
             load_start = config.start - timedelta(days=FACTOR_WARMUP_DAYS)

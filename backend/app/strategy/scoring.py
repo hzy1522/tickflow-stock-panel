@@ -47,6 +47,12 @@ VIRTUAL_SCORING_DEPENDENCIES: dict[str, frozenset[str]] = {
     "limit_up_count_60d": frozenset({"consecutive_limit_ups"}),
 }
 
+# 估值口径因子: 必须用交易所原始收盘价 (raw_close, 不复权) 计算。
+# 前复权 close 随除权漂移, 用它除以 bps/VWAP 会得到随时间漂移的假信号;
+# 原始价列缺失时回退 close (兼容历史输入)。移植自上游 beeb0624
+# app/factors/registry.py 的 RAW_CLOSE_FACTORS (本 fork 无 log_float_mv)。
+RAW_CLOSE_FACTORS = frozenset({"pb_latest", "vwap_bias"})
+
 _ROLLING_SCORING_WARMUP: dict[str, int] = {
     "vol_ratio_10d": 11,
     "turnover_ratio_5d": 6,
@@ -101,7 +107,11 @@ def scoring_dependencies(scoring: Mapping[str, Any]) -> set[str]:
     for name, weight in scoring.items():
         if not weight:
             continue
-        dependencies.update(VIRTUAL_SCORING_DEPENDENCIES.get(str(name), {str(name)}))
+        fid = str(name)
+        dependencies.update(VIRTUAL_SCORING_DEPENDENCIES.get(fid, {fid}))
+        if fid in RAW_CLOSE_FACTORS:
+            # 估值因子需要原始收盘价列: 声明进依赖, 让加载方按需取数。
+            dependencies.add("raw_close")
     return dependencies
 
 
@@ -193,7 +203,10 @@ def scoring_value_expr(columns: Collection[str], name: str) -> pl.Expr | None:
         )
     if name == "vwap_bias":
         vwap = _ratio(pl.col("amount"), pl.col("volume") * 100.0)
-        return _relative(pl.col("close"), vwap)
+        # 成交额/成交量描述的是交易所真实成交价, 与技术指标使用的复权锚点无关;
+        # 有原始收盘价列时估值口径必须用 raw_close (移植上游 beeb0624)。
+        quote = pl.col("raw_close" if "raw_close" in available else "close")
+        return _relative(quote, vwap)
     if name == "vol_trend_5_60":
         fast = pl.col("volume").rolling_mean(5)
         slow = pl.col("volume").rolling_mean(60)

@@ -1,12 +1,19 @@
+import math
+from dataclasses import replace
 from datetime import date, timedelta
 from types import SimpleNamespace
 
 import polars as pl
 import pytest
 
+from app.backtest.matrix import MatrixComputeCache, build_market_data_matrix, matrix_feature
 from app.backtest.strategy import StrategyBacktestService
 from app.strategy.engine import StrategyEngine
-from app.strategy.scoring import effective_scoring
+from app.strategy.scoring import (
+    effective_scoring,
+    materialize_scoring_columns,
+    scoring_dependencies,
+)
 
 
 def _candidates() -> pl.DataFrame:
@@ -17,6 +24,33 @@ def _candidates() -> pl.DataFrame:
         "ma20": [10.0, 10.0],
         "vol_ratio_5d": [2.0, 1.0],
     })
+
+
+def test_vwap_bias_uses_raw_close_across_frame_matrix_and_cache():
+    frame = _candidates().with_columns(
+        pl.lit(5.0).alias("close"), pl.lit(5.0).alias("open"),
+        pl.lit(5.0).alias("high"), pl.lit(5.0).alias("low"),
+        pl.Series("raw_close", [10.0, None]),
+        pl.lit(1.0).alias("volume"), pl.lit(1000.0).alias("amount"),
+    )
+    fields = {"raw_close", "amount"}
+    market = build_market_data_matrix(frame, field_columns=fields)
+    legacy = build_market_data_matrix(frame.drop("raw_close"), field_columns=fields - {"raw_close"})
+    revised = replace(market, fields={**market.fields, "raw_close": market.field("raw_close") * 2})
+    cache = MatrixComputeCache(max_bytes=1024 * 1024)
+
+    results = materialize_scoring_columns(frame, {"vwap_bias"})["vwap_bias"].to_list()
+    assert results[0] == pytest.approx(0.0)
+    assert results[1] is None
+    with cache.activate(market):
+        values = matrix_feature(market, "vwap_bias")
+        assert values[0, 0] == pytest.approx(0.0)
+        assert math.isnan(values[0, 1])
+        assert matrix_feature(market, "vwap_bias") is values
+        assert matrix_feature(revised, "vwap_bias")[0, 0] != pytest.approx(0.0)
+    assert matrix_feature(legacy, "vwap_bias")[0, 0] == pytest.approx(-0.5)
+    assert "raw_close" in scoring_dependencies({"vwap_bias": 1.0})
+    assert "raw_close" not in scoring_dependencies({"rsi_14": 1.0})
 
 
 def test_virtual_scoring_is_shared_and_does_not_add_virtual_column():

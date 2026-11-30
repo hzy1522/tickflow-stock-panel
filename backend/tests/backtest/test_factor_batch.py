@@ -74,6 +74,31 @@ def test_batch_loads_panel_once_and_deduplicates_factors():
     assert all(item.error is None for item in result.results)
 
 
+def test_quote_factor_panel_loads_raw_close_and_values_on_exchange_close():
+    panel = _panel().with_columns(
+        (pl.col("close") * 2.0).alias("raw_close"),
+        (pl.col("close") * 100.0 * pl.col("volume")).alias("amount"),
+    )
+    engine = _Engine(panel)
+    config = FactorConfig(
+        factor_name="vwap_bias",
+        symbols=None,
+        start=date(2026, 1, 1),
+        end=date(2026, 1, 8),
+        n_groups=3,
+        rebalance="daily",
+        fees_pct=0.0,
+        slippage_bps=0.0,
+    )
+    loaded = FactorBacktestService(engine)._load_factor_panel(config, ["vwap_bias"])
+
+    # 估值口径因子必须携带原始收盘价列 (移植上游 beeb0624)。
+    assert "raw_close" in engine.calls[0]["columns"]
+    row = loaded.sort(["date", "symbol"]).tail(1).to_dicts()[0]
+    vwap = row["amount"] / (row["volume"] * 100.0)
+    assert row["vwap_bias"] == pytest.approx(row["raw_close"] / vwap - 1)
+
+
 def test_batch_isolates_a_single_factor_failure(monkeypatch):
     engine = _Engine(_panel())
     service = FactorBacktestService(engine)
