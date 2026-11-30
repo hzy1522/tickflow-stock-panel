@@ -3,6 +3,7 @@ import * as echarts from 'echarts'
 import type { ECharts, EChartsOption } from 'echarts'
 import type { MinuteKlineRow, MinuteKlineSession } from '@/lib/api'
 import { computeIntradayAverage, formatMinuteTime, FULL_DAY_TIMES } from '@/lib/intraday-chart'
+import { fmtBigNum } from '@/lib/format'
 import { useChartTheme } from '@/lib/theme'
 
 const COLORS = {
@@ -29,11 +30,7 @@ interface InfoPoint {
   prevClose: number | null
 }
 
-function formatAmount(value: number): string {
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}亿`
-  if (value >= 10_000) return `${(value / 10_000).toFixed(0)}万`
-  return value.toFixed(0)
-}
+const formatAmount = fmtBigNum
 
 function priceColor(close: number, prevClose: number | null): string {
   if (prevClose == null || close === prevClose) return COLORS.flat

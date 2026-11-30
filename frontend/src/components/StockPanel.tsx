@@ -66,7 +66,9 @@ export function StockPanel({
   infoBarOnly = false,
 }: Props) {
   const [linkedPrice, setLinkedPrice] = useState<number | null>(null)
-  const [selectedDate, setSelectedDate] = useState<string | null>(null)
+  // 上游 822d085c: 用户选中日按 symbol 标记, 选中日从数据同步派生,
+  // 切股时不再经 useEffect 先置空再回填导致右侧分时列闪退重挂。
+  const [userDateSelection, setUserDateSelection] = useState<{ symbol: string; date: string } | null>(null)
   const [intradayDismissed, setIntradayDismissed] = useState(false)
   const [dailyResult, setDailyResult] = useState<StockDailyKChartResult | null>(null)
   // 信息条指标配置提升到此层：同时供 StockInfoBar 渲染与 StockDailyKChart 请求 ext 数据
@@ -92,16 +94,18 @@ export function StockPanel({
   const dateRange = externalDateRange ?? getDefaultRange()
 
   const handleDateClick = useCallback((date: string) => {
-    setSelectedDate(date)
+    setUserDateSelection({ symbol, date })
     setIntradayDismissed(false)
     onSelectDate?.(date)
-  }, [onSelectDate])
+  }, [symbol, onSelectDate])
 
   const rows = dailyResult?.rows ?? []
   const stockInfo = dailyResult?.stockInfo
   const rawRows: KlineRow[] = dailyResult?.rawRows ?? []
 
-  // symbol 变化时重置分时相关状态，避免切股后残留旧日期。
+  // symbol 变化时重置联动悬停价与日K数据，避免切股后残留旧股信息。
+  // 选中日不再重置：userDateSelection 按 symbol 标记, 未选中时同步派生最新日,
+  // 切股到数据就绪的标的首帧即有选中日, 分时列不闪退重挂（上游 822d085c）。
   // 注意：必须跳过首次挂载——重开弹窗时 kline 命中 react-query 缓存，
   // 子组件 onDataChange effect（先于父 effect 执行）会把 dailyResult 置为有效数据，
   // 若此处再无条件清空，会把刚加载的数据抹掉，导致信息条整行消失。
@@ -109,17 +113,14 @@ export function StockPanel({
   useEffect(() => {
     if (prevSymbol.current === symbol) return
     prevSymbol.current = symbol
-    setSelectedDate(null)
     setLinkedPrice(null)
     setDailyResult(null)
   }, [symbol])
 
-  // 当分时开启、无选中日期时，自动选中最新日期
-  useEffect(() => {
-    if (showIntraday && !selectedDate && rows.length > 0) {
-      setSelectedDate(rows[rows.length - 1].date)
-    }
-  }, [showIntraday, selectedDate, rows])
+  // 分时选中日：用户在当前股上点选的日期优先, 否则取最新一根 K 线 (同步派生, 无 effect 往返)
+  const latestRowDate = showIntraday && rows.length > 0 ? rows[rows.length - 1].date : null
+  const internalSelectedDate = userDateSelection?.symbol === symbol ? userDateSelection.date : latestRowDate
+  const selectedDate = internalSelectedDate
 
   const selectedIdx = selectedDate ? rows.findIndex(r => r.date === selectedDate) : -1
   const prevClose = selectedIdx > 0

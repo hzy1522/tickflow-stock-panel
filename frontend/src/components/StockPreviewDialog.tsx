@@ -211,8 +211,10 @@ export function StockPreviewDialog({ symbol, name, onClose, triggerInfo }: Props
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className={cn(
-              'relative rounded-card border border-border bg-base shadow-2xl overflow-hidden flex flex-col transition-all duration-200 ease-smooth',
-              maximized ? 'w-screen h-screen max-w-none max-h-none' : 'w-[92vw] max-w-[1100px] max-h-[95vh]',
+              // 上游 822d085c: 固定非最大化高度并去掉外层 transition-all,
+              // 内容随行情 tick 增高时弹窗不再上下跳动。
+              'relative rounded-card border border-border bg-base shadow-2xl overflow-hidden flex flex-col',
+              maximized ? 'w-screen h-screen max-w-none max-h-none' : 'w-[92vw] max-w-[1100px] h-[min(92vh,960px)] max-h-[95vh]',
             )}
           >
             {/* 顶栏 */}

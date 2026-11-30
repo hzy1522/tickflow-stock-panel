@@ -359,7 +359,7 @@ export function Layout() {
 
   // 数据同步状态轮询: 有活跃 job 时「数据」菜单项显示转圈
   const { data: pipelineJobs } = useQuery({
-    queryKey: QK.pipelineJobs,
+    queryKey: QK.pipelineJobsList(1),
     queryFn: () => api.pipelineJobs(1),
     refetchInterval: (query) => (query.state.data?.active_id ? 2000 : 15000),
     refetchIntervalInBackground: true,

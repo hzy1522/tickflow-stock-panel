@@ -45,6 +45,7 @@ from app.indicators.pipeline import (
 )
 from app.strategy.engine import StrategyDataContext, StrategyDef, StrategyEngine
 from app.strategy.scoring import (
+    RAW_CLOSE_FACTORS,
     SCORING_DIRECTION_LOW,
     effective_scoring,
     effective_scoring_directions,
@@ -501,6 +502,9 @@ def _basic_filter_for_asset(basic_filter: dict, asset_type: str) -> dict:
 def _resolve_base_columns(features: set[str]) -> frozenset[str]:
     storage = set(ENRICHED_STORAGE_COLS)
     base = {"symbol", "date"} | (features & storage)
+    if quote_factors := features & RAW_CLOSE_FACTORS:
+        # 估值口径因子: 依赖声明带出 raw_close 等基础列 (移植上游 beeb0624)。
+        base.update(scoring_dependencies({name: 1.0 for name in quote_factors}))
     close_indicators = set(INDICATOR_COLUMNS) - {
         "atr_14", "amplitude", "kdj_k", "kdj_d", "kdj_j",
         "vol_ma5", "vol_ma10", "vol_ratio_5d",

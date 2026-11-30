@@ -58,6 +58,7 @@ from app.services.mining_preflight import enriched_partition_dates
 from app.services.mining_schedule import MINING_ALGORITHM_VERSION
 from app.strategy import config as strategy_config
 from app.strategy.engine import StrategyEngine
+from app.strategy.scoring import RAW_CLOSE_FACTORS
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 CancelCheck = Callable[[], bool] | Any
@@ -326,6 +327,9 @@ def _load_compact_factor_panel(
         for name in factor_names
     ):
         panel_columns.append("consecutive_limit_ups")
+    if any(str(name) in RAW_CLOSE_FACTORS for name in factor_names):
+        # 估值口径因子 (pb_latest/vwap_bias) 必须按交易所原始收盘价计算。
+        panel_columns.append("raw_close")
     load_start = (
         config.start
         if all(name == "turnover_rate" for name in factor_names)
