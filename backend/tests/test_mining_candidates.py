@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -499,6 +500,52 @@ def test_publish_factor_uses_server_run_scoped_id_and_refuses_collision(tmp_path
     with pytest.raises(ValueError, match="collision"):
         service.publish(run_id, signature)
     assert target.read_text(encoding="utf-8") == "user owned"
+
+
+@pytest.mark.parametrize("mode", ["identical", "different"])
+def test_publish_factor_concurrent_link_preserves_first_writer(
+    tmp_path,
+    monkeypatch,
+    mode,
+) -> None:
+    """移植上游 4034372f: 并发发布同一不可变文件时先写入者获胜。
+
+    对应上游 test_concurrent_immutable_manifest_preserves_the_first_writer:
+    monkeypatch 安装原语, 让"并发发布方"抢先写入目标文件后再抛
+    FileExistsError, 模拟 exists() 检查与安装之间的并发窗口。既有内容与
+    本次渲染一致 → 幂等成功且先写入者的字节原样保留; 不一致 → collision
+    错误且先写入者的字节同样保留。两种情况都不得留下临时文件。
+    """
+    store, run_id, signature = _create_run(tmp_path)
+    service, engine = _real_service(tmp_path, store)
+    expected_id = _published_strategy_id(run_id, signature)
+    target = tmp_path / "strategies" / "custom" / f"{expected_id}.py"
+    marker = "# concurrent publisher installed this file first"
+
+    def concurrent_first_writer(source, link_dest, *args, **kwargs):
+        payload = Path(source).read_text(encoding="utf-8")
+        if mode == "different":
+            payload = payload + "\n" + marker + "\n"
+        Path(link_dest).write_text(payload, encoding="utf-8")
+        raise FileExistsError(link_dest)
+
+    monkeypatch.setattr(os, "link", concurrent_first_writer)
+
+    if mode == "identical":
+        result = service.publish(run_id, signature)
+        assert result == {"ok": True, "strategy_id": expected_id}
+        assert target.is_file()
+        assert marker not in target.read_text(encoding="utf-8")
+        assert engine.has(expected_id)
+        persisted = pl.read_parquet(
+            store.artifact_path(run_id, "candidates")
+        ).row(0, named=True)
+        assert persisted["published_strategy_id"] == expected_id
+    else:
+        with pytest.raises(ValueError, match="collision"):
+            service.publish(run_id, signature)
+        assert target.read_text(encoding="utf-8").endswith(marker + "\n")
+    assert not list(target.parent.glob("*.tmp"))
 
 
 def test_publish_factor_same_signature_in_different_runs_has_independent_ids(

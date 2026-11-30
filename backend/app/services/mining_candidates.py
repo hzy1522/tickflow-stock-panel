@@ -658,8 +658,23 @@ class MiningCandidateService:
                 os.fsync(stream.fileno())
             try:
                 os.link(temporary, path)
-            except FileExistsError as exc:
-                raise ValueError(f"strategy path already exists: {strategy_id}") from exc
+            except FileExistsError:
+                # 移植上游 4034372f (keep concurrent immutable publication
+                # idempotent): os.link 是"不存在才创建"的原子安装, 并发发布方
+                # 永远不会覆盖先写入者已发布的不可变策略文件(对应上游的
+                # rename-without-replace)。落到这里的 FileExistsError 是
+                # exists() 检查与安装之间的并发窗口: 校验既有内容与本次渲染
+                # 一致则幂等成功(返回 False, 先写入者获胜); 不一致由
+                # _verify_existing_source 抛出 strategy ID collision。
+                self._verify_existing_source(
+                    path,
+                    source,
+                    strategy_id,
+                    run_id,
+                    signature,
+                    asset_type,
+                )
+                return False
             except OSError as exc:
                 raise RuntimeError("failed to create strategy source") from exc
             linked = True
